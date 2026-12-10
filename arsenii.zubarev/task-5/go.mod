@@ -1,3 +1,3 @@
-module github.com/z1u1b/task-1
+module github.com/z1u1b/task-5
 
 go 1.22
