@@ -1,0 +1,13 @@
+template: testify
+formatter: gofmt
+force-file-write: true
+packages:
+  task-6/internal/wifi:
+    config:
+      dir: internal/wifi
+      filename: WiFiHandle_test.go
+      pkgname: wifi_test
+      structname: MockWiFiHandle
+      inpackage: false
+    interfaces:
+      WiFiHandle:
