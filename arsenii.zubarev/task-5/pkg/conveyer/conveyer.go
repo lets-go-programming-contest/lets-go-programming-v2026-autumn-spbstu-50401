@@ -45,7 +45,7 @@ func (c *Conveyer) getOrCreateChannel(name string) chan string {
 }
 
 func (c *Conveyer) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	handler func(context.Context, chan string, chan string) error,
 	input string,
 	output string,
 ) {
@@ -60,12 +60,12 @@ func (c *Conveyer) RegisterDecorator(
 	outputChannel := c.getOrCreateChannel(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannel)
+		return handler(ctx, inputChannel, outputChannel)
 	})
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	handler func(context.Context, []chan string, chan string) error,
 	inputs []string,
 	output string,
 ) {
@@ -84,12 +84,12 @@ func (c *Conveyer) RegisterMultiplexer(
 	outputChannel := c.getOrCreateChannel(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannels, outputChannel)
+		return handler(ctx, inputChannels, outputChannel)
 	})
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	handler func(context.Context, chan string, []chan string) error,
 	input string,
 	outputs []string,
 ) {
@@ -108,7 +108,7 @@ func (c *Conveyer) RegisterSeparator(
 	}
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannels)
+		return handler(ctx, inputChannel, outputChannels)
 	})
 }
 
@@ -144,7 +144,6 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	var err error
 	select {
 	case <-ctx.Done():
-		err = ctx.Err()
 	case err = <-handlerErrors:
 	}
 

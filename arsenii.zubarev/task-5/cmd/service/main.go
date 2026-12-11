@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
@@ -38,13 +37,18 @@ func main() {
 			break
 		}
 
-		fmt.Fprintln(os.Stdout, result)
+		_, err = fmt.Fprintln(os.Stdout, result)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+
+			break
+		}
 	}
 
 	cancel()
 
 	err := <-runResult
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 	}
 }

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync"
 )
@@ -40,10 +39,6 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	}
 
 	waitGroup.Wait()
-
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("multiplexer: %w", err)
-	}
 
 	return nil
 }
