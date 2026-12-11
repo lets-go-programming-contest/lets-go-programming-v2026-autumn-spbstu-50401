@@ -1,51 +1,46 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
+
+	"github.com/z1u1b/task-5/pkg/conveyer"
+	"github.com/z1u1b/task-5/pkg/handlers"
 )
 
 func main() {
-	var num1 int
-	_, err := fmt.Scan(&num1)
-	if err != nil {
-		fmt.Println("Invalid first operand")
-		return
-	}
+	pipeline := conveyer.New(1)
+	pipeline.RegisterDecorator(handlers.PrefixDecoratorFunc, "input", "decorated")
+	pipeline.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"left", "right"})
+	pipeline.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"left", "right"}, "output")
 
-	var num2 int
-	_, err = fmt.Scan(&num2)
-	if err != nil {
-		fmt.Println("Invalid second operand")
-		return
-	}
+	ctx, cancel := context.WithCancel(context.Background())
+	runResult := make(chan error)
+	go func() {
+		runResult <- pipeline.Run(ctx)
+	}()
 
-	var sign string
-	_, err = fmt.Scan(&sign)
-	if err != nil || len(sign) != 1 {
-		fmt.Println("Invalid operation")
-		return
-	}
-
-	var result int
-	result = num1
-
-	switch sign {
-	case "+":
-		result += num2
-	case "-":
-		result -= num2
-	case "*":
-		result *= num2
-	case "/":
-		if num2 == 0 {
-			fmt.Println("Division by zero")
-			return
+	for _, line := range []string{"first", "second"} {
+		err := pipeline.Send("input", line)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			break
 		}
 
-		result /= num2
-	default:
-		fmt.Println("Invalid operation")
-		return
+		result, err := pipeline.Recv("output")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			break
+		}
+
+		fmt.Println(result)
 	}
-	fmt.Println(result)
+
+	cancel()
+	err := <-runResult
+	if err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+	}
 }
