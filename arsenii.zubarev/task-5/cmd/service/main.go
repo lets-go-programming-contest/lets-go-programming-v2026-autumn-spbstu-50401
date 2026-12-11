@@ -17,6 +17,7 @@ func main() {
 	pipeline.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"left", "right"}, "output")
 
 	ctx, cancel := context.WithCancel(context.Background())
+
 	runResult := make(chan error)
 	go func() {
 		runResult <- pipeline.Run(ctx)
@@ -26,19 +27,22 @@ func main() {
 		err := pipeline.Send("input", line)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
+
 			break
 		}
 
 		result, err := pipeline.Recv("output")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
+
 			break
 		}
 
-		fmt.Println(result)
+		fmt.Fprintln(os.Stdout, result)
 	}
 
 	cancel()
+
 	err := <-runResult
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "Error:", err)

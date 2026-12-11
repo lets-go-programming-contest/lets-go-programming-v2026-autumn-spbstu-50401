@@ -6,6 +6,12 @@ import (
 	"sync"
 )
 
+var (
+	errAlreadyStarted  = errors.New("conveyer already started")
+	errChannelNotFound = errors.New("chan not found")
+	errStopped         = errors.New("conveyer stopped")
+)
+
 type Conveyer struct {
 	size      int
 	channels  map[string]chan string
@@ -18,9 +24,13 @@ type Conveyer struct {
 
 func New(size int) *Conveyer {
 	return &Conveyer{
-		size:     size,
-		channels: make(map[string]chan string),
-		done:     make(chan struct{}),
+		size:      size,
+		channels:  make(map[string]chan string),
+		handlers:  nil,
+		done:      make(chan struct{}),
+		started:   false,
+		mutex:     sync.RWMutex{},
+		sendMutex: sync.RWMutex{},
 	}
 }
 
@@ -30,10 +40,15 @@ func (c *Conveyer) getOrCreateChannel(name string) chan string {
 		channel = make(chan string, c.size)
 		c.channels[name] = channel
 	}
+
 	return channel
 }
 
-func (c *Conveyer) RegisterDecorator(fn func(context.Context, chan string, chan string) error, input string, output string) {
+func (c *Conveyer) RegisterDecorator(
+	fn func(context.Context, chan string, chan string) error,
+	input string,
+	output string,
+) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -49,7 +64,11 @@ func (c *Conveyer) RegisterDecorator(fn func(context.Context, chan string, chan 
 	})
 }
 
-func (c *Conveyer) RegisterMultiplexer(fn func(context.Context, []chan string, chan string) error, inputs []string, output string) {
+func (c *Conveyer) RegisterMultiplexer(
+	fn func(context.Context, []chan string, chan string) error,
+	inputs []string,
+	output string,
+) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -61,6 +80,7 @@ func (c *Conveyer) RegisterMultiplexer(fn func(context.Context, []chan string, c
 	for i, input := range inputs {
 		inputChannels[i] = c.getOrCreateChannel(input)
 	}
+
 	outputChannel := c.getOrCreateChannel(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
@@ -68,7 +88,11 @@ func (c *Conveyer) RegisterMultiplexer(fn func(context.Context, []chan string, c
 	})
 }
 
-func (c *Conveyer) RegisterSeparator(fn func(context.Context, chan string, []chan string) error, input string, outputs []string) {
+func (c *Conveyer) RegisterSeparator(
+	fn func(context.Context, chan string, []chan string) error,
+	input string,
+	outputs []string,
+) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -77,6 +101,7 @@ func (c *Conveyer) RegisterSeparator(fn func(context.Context, chan string, []cha
 	}
 
 	inputChannel := c.getOrCreateChannel(input)
+
 	outputChannels := make([]chan string, len(outputs))
 	for i, output := range outputs {
 		outputChannels[i] = c.getOrCreateChannel(output)
@@ -91,17 +116,21 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.mutex.Lock()
 	if c.started {
 		c.mutex.Unlock()
-		return errors.New("conveyer already started")
+
+		return errAlreadyStarted
 	}
+
 	c.started = true
 	c.mutex.Unlock()
 
 	ctx, cancel := context.WithCancel(ctx)
 	handlerErrors := make(chan error, len(c.handlers))
+
 	var waitGroup sync.WaitGroup
 
 	for _, handler := range c.handlers {
 		waitGroup.Add(1)
+
 		go func() {
 			defer waitGroup.Done()
 
@@ -136,8 +165,9 @@ func (c *Conveyer) Send(input string, data string) error {
 	c.mutex.RLock()
 	channel, ok := c.channels[input]
 	c.mutex.RUnlock()
+
 	if !ok {
-		return errors.New("chan not found")
+		return errChannelNotFound
 	}
 
 	c.sendMutex.RLock()
@@ -145,13 +175,13 @@ func (c *Conveyer) Send(input string, data string) error {
 
 	select {
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errStopped
 	default:
 	}
 
 	select {
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errStopped
 	case channel <- data:
 		return nil
 	}
@@ -159,16 +189,17 @@ func (c *Conveyer) Send(input string, data string) error {
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mutex.RLock()
-	channel, ok := c.channels[output]
+	channel, found := c.channels[output]
 	c.mutex.RUnlock()
 
-	if !ok {
-		return "", errors.New("chan not found")
+	if !found {
+		return "", errChannelNotFound
 	}
 
 	data, ok := <-channel
 	if !ok {
 		return "undefined", nil
 	}
+
 	return data, nil
 }
