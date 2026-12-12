@@ -201,14 +201,15 @@ func countProducers(
 	return producers
 }
 
+
 func createFinisher(
 	streams map[string]chan string,
 	producers map[chan string]int,
-) func([]string) {
+) (func([]string), func()) {
 	var closeMutex sync.Mutex
 	closed := make(map[chan string]bool)
 
-	return func(outputs []string) {
+	finish := func(outputs []string) {
 		closeMutex.Lock()
 		defer closeMutex.Unlock()
 
@@ -226,7 +227,24 @@ func createFinisher(
 			}
 		}
 	}
+
+	closeRemaining := func() {
+		closeMutex.Lock()
+		defer closeMutex.Unlock()
+
+		for _, stream := range streams {
+			if closed[stream] {
+				continue
+			}
+
+			close(stream)
+			closed[stream] = true
+		}
+	}
+
+	return finish, closeRemaining
 }
+
 
 func waitForWorkers(
 	ctx context.Context,
@@ -280,7 +298,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	defer cancel()
 
 	producers := countProducers(tasks, streams)
-	finish := createFinisher(streams, producers)
+	finish, closeRemaining := createFinisher(streams, producers)
 
 	var group sync.WaitGroup
 	errorsFound := make(chan error, len(tasks))
@@ -322,7 +340,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	c.senders.Wait()
 
-	closeRemainingStreams(streams)
+	closeRemaining()
 
 	if executionError != nil {
 		return executionError
@@ -331,18 +349,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	return nil
 }
 
-func closeRemainingStreams(streams map[string]chan string) {
-	closed := make(map[chan string]bool)
 
-	for _, stream := range streams {
-		if closed[stream] {
-			continue
-		}
-
-		close(stream)
-		closed[stream] = true
-	}
-}
 
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
