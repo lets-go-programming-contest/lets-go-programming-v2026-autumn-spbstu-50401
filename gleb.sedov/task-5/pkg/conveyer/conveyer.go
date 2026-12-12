@@ -202,3 +202,120 @@ func (c *Conveyer) RegisterSeparator(
 
 	c.workers = append(c.workers, task)
 }
+
+func (c *Conveyer) Run(ctx context.Context) error {
+	c.mu.Lock()
+
+	if c.started || c.stopped {
+		c.mu.Unlock()
+		return errAlreadyStarted
+	}
+
+	c.started = true
+
+	tasks := append([]worker(nil), c.workers...)
+
+	streams := make(map[string]chan string, len(c.channels))
+	for name, stream := range c.channels {
+		streams[name] = stream
+	}
+
+	c.mu.Unlock()
+
+	runContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	producers := make(map[chan string]int)
+
+	for _, task := range tasks {
+		for _, name := range task.outputs {
+			if stream, exists := streams[name]; exists {
+				producers[stream]++
+			}
+		}
+	}
+
+	var closeMu sync.Mutex
+	closed := make(map[chan string]bool)
+
+	finish := func(outputs []string) {
+		closeMu.Lock()
+		defer closeMu.Unlock()
+
+		for _, name := range outputs {
+			stream, exists := streams[name]
+			if !exists || closed[stream] {
+				continue
+			}
+
+			producers[stream]--
+
+			if producers[stream] == 0 {
+				close(stream)
+				closed[stream] = true
+			}
+		}
+	}
+
+	var group sync.WaitGroup
+
+	errorsFound := make(chan error, len(tasks))
+
+	for _, task := range tasks {
+		group.Add(1)
+
+		go func(current worker) {
+			defer group.Done()
+			defer finish(current.outputs)
+
+			if err := current.execute(runContext); err != nil {
+				select {
+				case errorsFound <- err:
+				default:
+				}
+			}
+		}(task)
+	}
+
+	allFinished := make(chan struct{})
+
+	go func() {
+		group.Wait()
+		close(allFinished)
+	}()
+
+	var executionError error
+
+	select {
+	case executionError = <-errorsFound:
+		cancel()
+
+	case <-ctx.Done():
+		cancel()
+
+	case <-allFinished:
+	}
+
+	<-allFinished
+
+	closeMu.Lock()
+
+	for _, stream := range streams {
+		if !closed[stream] {
+			close(stream)
+			closed[stream] = true
+		}
+	}
+
+	closeMu.Unlock()
+
+	c.mu.Lock()
+	c.stopped = true
+	c.mu.Unlock()
+
+	if executionError != nil {
+		return executionError
+	}
+
+	return nil
+}
