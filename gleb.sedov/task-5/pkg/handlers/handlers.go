@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 )
 
 var errCannotDecorate = errors.New("can't be decorated")
@@ -79,4 +80,54 @@ func SeparatorFunc(
 			nextOutput = (nextOutput + 1) % len(outputs)
 		}
 	}
+}
+
+func MultiplexerFunc(
+	ctx context.Context,
+	inputs []chan string,
+	output chan string,
+) error {
+	if len(inputs) == 0 {
+		return nil
+	}
+
+	var group sync.WaitGroup
+
+	group.Add(len(inputs))
+
+	for _, source := range inputs {
+		go func(input chan string) {
+			defer group.Done()
+
+			for {
+				var value string
+
+				select {
+				case <-ctx.Done():
+					return
+
+				case received, open := <-input:
+					if !open {
+						return
+					}
+					value = received
+				}
+
+				if strings.Contains(value, "no multiplexer") {
+					continue
+				}
+
+				select {
+				case <-ctx.Done():
+					return
+
+				case output <- value:
+				}
+			}
+		}(source)
+	}
+
+	group.Wait()
+
+	return nil
 }
