@@ -302,6 +302,13 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	<-allFinished
 
+	if executionError == nil {
+		select {
+		case executionError = <-errorsFound:
+		default:
+		}
+	}
+
 	c.mu.Lock()
 	c.stopped = true
 	close(c.done)
