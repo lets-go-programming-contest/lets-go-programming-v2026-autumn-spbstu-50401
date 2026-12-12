@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	errCannotDecorate  = errors.New("can't be decorated")
+	errCannotDecorate   = errors.New("can't be decorated")
 	errNoOutputChannels = errors.New("separator has no output channels")
 )
 
@@ -93,6 +93,7 @@ func MultiplexerFunc(
 	}
 
 	var group sync.WaitGroup
+
 	group.Add(len(inputs))
 
 	for _, source := range inputs {

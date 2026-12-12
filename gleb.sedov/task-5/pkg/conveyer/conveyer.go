@@ -18,14 +18,14 @@ type worker struct {
 }
 
 type Conveyer struct {
-	size    int
-	mu      sync.RWMutex
+	size     int
+	mu       sync.RWMutex
 	channels map[string]chan string
-	workers []worker
-	started bool
-	stopped bool
-	done    chan struct{}
-	senders sync.WaitGroup
+	workers  []worker
+	started  bool
+	stopped  bool
+	done     chan struct{}
+	senders  sync.WaitGroup
 }
 
 func New(size int) *Conveyer {
@@ -67,6 +67,7 @@ func uniqueNames(names []string) []string {
 		}
 
 		seen[name] = struct{}{}
+
 		result = append(result, name)
 	}
 
@@ -74,15 +75,15 @@ func uniqueNames(names []string) []string {
 }
 
 func (c *Conveyer) RegisterDecorator(
-	fn func(
-	ctx context.Context,
-	input chan string,
-	output chan string,
-) error,
+	handler func(
+		ctx context.Context,
+		input chan string,
+		output chan string,
+	) error,
 	input string,
 	output string,
 ) {
-	if fn == nil {
+	if handler == nil {
 		return
 	}
 
@@ -98,7 +99,7 @@ func (c *Conveyer) RegisterDecorator(
 
 	task := worker{
 		execute: func(ctx context.Context) error {
-			return fn(ctx, source, destination)
+			return handler(ctx, source, destination)
 		},
 		outputs: []string{output},
 	}
@@ -107,15 +108,15 @@ func (c *Conveyer) RegisterDecorator(
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(
-	ctx context.Context,
-	inputs []chan string,
-	output chan string,
-) error,
+	handler func(
+		ctx context.Context,
+		inputs []chan string,
+		output chan string,
+	) error,
 	inputs []string,
 	output string,
 ) {
-	if fn == nil {
+	if handler == nil {
 		return
 	}
 
@@ -136,7 +137,7 @@ func (c *Conveyer) RegisterMultiplexer(
 
 	task := worker{
 		execute: func(ctx context.Context) error {
-			return fn(ctx, sources, destination)
+			return handler(ctx, sources, destination)
 		},
 		outputs: []string{output},
 	}
@@ -145,15 +146,15 @@ func (c *Conveyer) RegisterMultiplexer(
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(
-	ctx context.Context,
-	input chan string,
-	outputs []chan string,
-) error,
+	handler func(
+		ctx context.Context,
+		input chan string,
+		outputs []chan string,
+	) error,
 	input string,
 	outputs []string,
 ) {
-	if fn == nil {
+	if handler == nil {
 		return
 	}
 
@@ -173,12 +174,32 @@ func (c *Conveyer) RegisterSeparator(
 
 	task := worker{
 		execute: func(ctx context.Context) error {
-			return fn(ctx, source, destinations)
+			return handler(ctx, source, destinations)
 		},
 		outputs: uniqueNames(outputs),
 	}
 
 	c.workers = append(c.workers, task)
+}
+
+func (c *Conveyer) startRun() ([]worker, map[string]chan string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.started || c.stopped {
+		return nil, nil, errAlreadyStarted
+	}
+
+	c.started = true
+
+	tasks := append([]worker(nil), c.workers...)
+	streams := make(map[string]chan string, len(c.channels))
+
+	for name, stream := range c.channels {
+		streams[name] = stream
+	}
+
+	return tasks, streams, nil
 }
 
 func countProducers(
@@ -201,12 +222,12 @@ func countProducers(
 	return producers
 }
 
-
 func createFinisher(
 	streams map[string]chan string,
 	producers map[chan string]int,
 ) (func([]string), func()) {
 	var closeMutex sync.Mutex
+
 	closed := make(map[chan string]bool)
 
 	finish := func(outputs []string) {
@@ -223,6 +244,7 @@ func createFinisher(
 
 			if producers[stream] == 0 {
 				close(stream)
+
 				closed[stream] = true
 			}
 		}
@@ -238,6 +260,7 @@ func createFinisher(
 			}
 
 			close(stream)
+
 			closed[stream] = true
 		}
 	}
@@ -245,6 +268,40 @@ func createFinisher(
 	return finish, closeRemaining
 }
 
+func launchWorkers(
+	ctx context.Context,
+	tasks []worker,
+	finish func([]string),
+) (<-chan struct{}, <-chan error) {
+	errorsFound := make(chan error, len(tasks))
+
+	var group sync.WaitGroup
+
+	for _, task := range tasks {
+		group.Add(1)
+
+		go func(current worker) {
+			defer group.Done()
+			defer finish(current.outputs)
+
+			if err := current.execute(ctx); err != nil {
+				select {
+				case errorsFound <- err:
+				default:
+				}
+			}
+		}(task)
+	}
+
+	allFinished := make(chan struct{})
+
+	go func() {
+		group.Wait()
+		close(allFinished)
+	}()
+
+	return allFinished, errorsFound
+}
 
 func waitForWorkers(
 	ctx context.Context,
@@ -274,65 +331,7 @@ func waitForWorkers(
 	return executionError
 }
 
-func (c *Conveyer) Run(ctx context.Context) error {
-	c.mu.Lock()
-
-	if c.started || c.stopped {
-		c.mu.Unlock()
-
-		return errAlreadyStarted
-	}
-
-	c.started = true
-
-	tasks := append([]worker(nil), c.workers...)
-	streams := make(map[string]chan string, len(c.channels))
-
-	for name, stream := range c.channels {
-		streams[name] = stream
-	}
-
-	c.mu.Unlock()
-
-	runContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	producers := countProducers(tasks, streams)
-	finish, closeRemaining := createFinisher(streams, producers)
-
-	var group sync.WaitGroup
-	errorsFound := make(chan error, len(tasks))
-
-	for _, task := range tasks {
-		group.Add(1)
-
-		go func(current worker) {
-			defer group.Done()
-			defer finish(current.outputs)
-
-			if err := current.execute(runContext); err != nil {
-				select {
-				case errorsFound <- err:
-				default:
-				}
-			}
-		}(task)
-	}
-
-	allFinished := make(chan struct{})
-
-	go func() {
-		group.Wait()
-		close(allFinished)
-	}()
-
-	executionError := waitForWorkers(
-		ctx,
-		cancel,
-		allFinished,
-		errorsFound,
-	)
-
+func (c *Conveyer) finishRun(closeRemaining func()) {
 	c.mu.Lock()
 	c.stopped = true
 	close(c.done)
@@ -341,15 +340,33 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.senders.Wait()
 
 	closeRemaining()
-
-	if executionError != nil {
-		return executionError
-	}
-
-	return nil
 }
 
+func (c *Conveyer) Run(ctx context.Context) error {
+	tasks, streams, err := c.startRun()
+	if err != nil {
+		return err
+	}
 
+	runContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	producers := countProducers(tasks, streams)
+	finish, closeRemaining := createFinisher(streams, producers)
+
+	allFinished, errorsFound := launchWorkers(runContext, tasks, finish)
+
+	executionError := waitForWorkers(
+		ctx,
+		cancel,
+		allFinished,
+		errorsFound,
+	)
+
+	c.finishRun(closeRemaining)
+
+	return executionError
+}
 
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
