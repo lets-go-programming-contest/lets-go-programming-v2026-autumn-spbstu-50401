@@ -65,6 +65,9 @@ type Conveyer struct {
 
 	started bool
 	stopped bool
+
+	done    chan struct{}
+	senders sync.WaitGroup
 }
 
 func New(size int) *Conveyer {
@@ -76,6 +79,7 @@ func New(size int) *Conveyer {
 		size:     size,
 		channels: make(map[string]chan string),
 		workers:  make([]worker, 0),
+		done:     make(chan struct{}),
 	}
 }
 
@@ -298,6 +302,13 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	<-allFinished
 
+	c.mu.Lock()
+	c.stopped = true
+	close(c.done)
+	c.mu.Unlock()
+
+	c.senders.Wait()
+
 	closeMu.Lock()
 
 	for _, stream := range streams {
@@ -309,13 +320,54 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	closeMu.Unlock()
 
-	c.mu.Lock()
-	c.stopped = true
-	c.mu.Unlock()
-
 	if executionError != nil {
 		return executionError
 	}
 
 	return nil
+}
+
+func (c *Conveyer) Send(input string, data string) error {
+	c.mu.Lock()
+
+	stream, exists := c.channels[input]
+	if !exists {
+		c.mu.Unlock()
+		return errChannelNotFound
+	}
+
+	if c.stopped {
+		c.mu.Unlock()
+		return errConveyerStopped
+	}
+
+	c.senders.Add(1)
+	c.mu.Unlock()
+
+	defer c.senders.Done()
+
+	select {
+	case <-c.done:
+		return errConveyerStopped
+
+	case stream <- data:
+		return nil
+	}
+}
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	c.mu.RLock()
+	stream, exists := c.channels[output]
+	c.mu.RUnlock()
+
+	if !exists {
+		return "", errChannelNotFound
+	}
+
+	value, open := <-stream
+	if !open {
+		return "undefined", nil
+	}
+
+	return value, nil
 }
