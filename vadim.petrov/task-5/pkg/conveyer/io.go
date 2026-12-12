@@ -3,12 +3,12 @@ package conveyer
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
 
-	channel, ok := c.chans[input]
+	channel, exists := c.chans[input]
 	stopped := c.closed
 
 	c.mu.Unlock()
 
-	if !ok {
+	if !exists {
 		return ErrChanNotFound
 	}
 
@@ -24,16 +24,16 @@ func (c *Conveyer) Send(input string, data string) error {
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
 
-	channel, ok := c.chans[output]
+	channel, exists := c.chans[output]
 
 	c.mu.Unlock()
 
-	if !ok {
+	if !exists {
 		return "", ErrChanNotFound
 	}
 
-	data, ok := <-channel
-	if !ok {
+	data, opened := <-channel
+	if !opened {
 		return "undefined", nil
 	}
 

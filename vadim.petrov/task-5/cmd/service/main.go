@@ -8,8 +8,13 @@ import (
 	"github.com/vadimptrrrr/task-5/pkg/handlers"
 )
 
+const (
+	chanBufferSize = 5
+	messagesCount  = 3
+)
+
 func main() {
-	conv := conveyer.New(5)
+	conv := conveyer.New(chanBufferSize)
 
 	conv.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "decorated")
 	conv.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"first", "second"})
@@ -34,7 +39,7 @@ func main() {
 		}
 	}()
 
-	for range 3 {
+	for range messagesCount {
 		data, err := conv.Recv("out")
 		if err != nil {
 			log.Println("recv:", err)

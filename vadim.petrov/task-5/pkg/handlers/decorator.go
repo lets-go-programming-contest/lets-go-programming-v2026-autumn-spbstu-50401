@@ -8,7 +8,7 @@ import (
 
 var ErrCantBeDecorated = errors.New("data can't be decorated")
 
-const prefix = "decorated:"
+const prefix = "decorated: "
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {

@@ -31,7 +31,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	select {
 	case <-runCtx.Done():
-		runErr = ctx.Err()
+		runErr = nil
 	case err := <-errCh:
 		runErr = err
 	}
