@@ -114,7 +114,6 @@ func (c *Conveyer) Run(ctx context.Context) error {
 }
 
 func (c *Conveyer) closeChannels() {
-	// Closing done first unblocks senders that still hold a read lock.
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 
