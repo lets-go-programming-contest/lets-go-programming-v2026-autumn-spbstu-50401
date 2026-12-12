@@ -13,18 +13,22 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	errCh := make(chan error, len(c.handlers))
 
-	var wg sync.WaitGroup
-	for _, h := range c.handlers {
-		wg.Add(1)
-		go func(h func(ctx context.Context) error) {
-			defer wg.Done()
-			if err := h(runCtx); err != nil {
+	var waitGroup sync.WaitGroup
+
+	for _, handler := range c.handlers {
+		waitGroup.Add(1)
+
+		go func(handler func(ctx context.Context) error) {
+			defer waitGroup.Done()
+
+			if err := handler(runCtx); err != nil {
 				errCh <- err
 			}
-		}(h)
+		}(handler)
 	}
 
 	var runErr error
+
 	select {
 	case <-runCtx.Done():
 		runErr = ctx.Err()
@@ -33,7 +37,9 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	}
 
 	cancel()
-	wg.Wait()
+
+	waitGroup.Wait()
+
 	c.closeAll()
 
 	return runErr
@@ -46,8 +52,10 @@ func (c *Conveyer) closeAll() {
 	if c.closed {
 		return
 	}
-	for _, ch := range c.chans {
-		close(ch)
+
+	for _, channel := range c.chans {
+		close(channel)
 	}
+
 	c.closed = true
 }

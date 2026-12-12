@@ -2,47 +2,53 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"log"
 
 	"github.com/vadimptrrrr/task-5/pkg/conveyer"
 	"github.com/vadimptrrrr/task-5/pkg/handlers"
 )
 
 func main() {
-	c := conveyer.New(5)
+	conv := conveyer.New(5)
 
-	c.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "decorated")
-	c.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"first", "second"})
-	c.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"first", "second"}, "out")
+	conv.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "decorated")
+	conv.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"first", "second"})
+	conv.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"first", "second"}, "out")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	runDone := make(chan error, 1)
+
 	go func() {
-		runDone <- c.Run(ctx)
+		runDone <- conv.Run(ctx)
 	}()
 
 	go func() {
-		for _, s := range []string{"hello", "world", "no multiplexer", "go"} {
-			if err := c.Send("in", s); err != nil {
-				fmt.Println("send:", err)
+		for _, text := range []string{"hello", "world", "no multiplexer", "go"} {
+			if err := conv.Send("in", text); err != nil {
+				log.Println("send:", err)
+
 				return
 			}
 		}
 	}()
 
-	for i := 0; i < 3; i++ {
-		data, err := c.Recv("out")
+	for range 3 {
+		data, err := conv.Recv("out")
 		if err != nil {
-			fmt.Println("recv:", err)
+			log.Println("recv:", err)
+
 			break
 		}
-		fmt.Println("из конвейера:", data)
+
+		log.Println("из конвейера:", data)
 	}
 
 	cancel()
-	fmt.Println("Run завершился:", <-runDone)
 
-	fmt.Println(c.Recv("out"))
+	log.Println("Run завершился:", <-runDone)
+
+	value, err := conv.Recv("out")
+	log.Println(value, err)
 }

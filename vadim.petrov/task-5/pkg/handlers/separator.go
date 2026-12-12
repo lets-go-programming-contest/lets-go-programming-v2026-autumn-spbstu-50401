@@ -5,12 +5,15 @@ import (
 	"errors"
 )
 
+var ErrNoOutputChannels = errors.New("no output channels")
+
 func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
 	if len(outputs) == 0 {
-		return errors.New("no output channels")
+		return ErrNoOutputChannels
 	}
 
-	i := 0
+	index := 0
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -21,11 +24,12 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 			}
 
 			select {
-			case outputs[i%len(outputs)] <- data:
+			case outputs[index%len(outputs)] <- data:
 			case <-ctx.Done():
 				return nil
 			}
-			i++
+
+			index++
 		}
 	}
 }

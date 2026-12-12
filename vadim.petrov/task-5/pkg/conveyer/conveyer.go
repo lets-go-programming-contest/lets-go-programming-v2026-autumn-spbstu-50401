@@ -2,7 +2,13 @@ package conveyer
 
 import (
 	"context"
+	"errors"
 	"sync"
+)
+
+var (
+	ErrChanNotFound    = errors.New("chan not found")
+	ErrConveyerStopped = errors.New("conveyer already stopped")
 )
 
 type conveyer interface {
@@ -24,8 +30,11 @@ type Conveyer struct {
 
 func New(size int) *Conveyer {
 	return &Conveyer{
-		chans: make(map[string]chan string),
-		size:  size,
+		mu:       sync.Mutex{},
+		chans:    make(map[string]chan string),
+		size:     size,
+		handlers: nil,
+		closed:   false,
 	}
 }
 
@@ -33,43 +42,49 @@ func (c *Conveyer) getOrCreate(id string) chan string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	ch, ok := c.chans[id]
+	channel, ok := c.chans[id]
 	if !ok {
-		ch = make(chan string, c.size)
-		c.chans[id] = ch
+		channel = make(chan string, c.size)
+		c.chans[id] = channel
 	}
-	return ch
+
+	return channel
 }
 
 func (c *Conveyer) RegisterDecorator(fn func(ctx context.Context, input chan string, output chan string) error, input string, output string) {
-	in := c.getOrCreate(input)
-	out := c.getOrCreate(output)
+	inputChan := c.getOrCreate(input)
+
+	outputChan := c.getOrCreate(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, in, out)
+		return fn(ctx, inputChan, outputChan)
 	})
 }
 
 func (c *Conveyer) RegisterMultiplexer(fn func(ctx context.Context, inputs []chan string, output chan string) error, inputs []string, output string) {
-	ins := make([]chan string, 0, len(inputs))
+	inputChans := make([]chan string, 0, len(inputs))
+
 	for _, id := range inputs {
-		ins = append(ins, c.getOrCreate(id))
+		inputChans = append(inputChans, c.getOrCreate(id))
 	}
-	out := c.getOrCreate(output)
+
+	outputChan := c.getOrCreate(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, ins, out)
+		return fn(ctx, inputChans, outputChan)
 	})
 }
 
 func (c *Conveyer) RegisterSeparator(fn func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string) {
-	in := c.getOrCreate(input)
-	outs := make([]chan string, 0, len(outputs))
+	inputChan := c.getOrCreate(input)
+
+	outputChans := make([]chan string, 0, len(outputs))
+
 	for _, id := range outputs {
-		outs = append(outs, c.getOrCreate(id))
+		outputChans = append(outputChans, c.getOrCreate(id))
 	}
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, in, outs)
+		return fn(ctx, inputChan, outputChans)
 	})
 }
