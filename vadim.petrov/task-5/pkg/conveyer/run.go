@@ -5,8 +5,9 @@ import (
 	"sync"
 )
 
+var _ conveyer = (*Conveyer)(nil)
+
 func (c *Conveyer) Run(ctx context.Context) error {
-	// свой контекст, чтобы уметь останавливать обработчиков самим
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
