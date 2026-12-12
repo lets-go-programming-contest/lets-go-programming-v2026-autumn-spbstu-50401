@@ -7,7 +7,10 @@ import (
 	"sync"
 )
 
-var errCannotDecorate = errors.New("can't be decorated")
+var (
+	errCannotDecorate  = errors.New("can't be decorated")
+	errNoOutputChannels = errors.New("separator has no output channels")
+)
 
 func PrefixDecoratorFunc(
 	ctx context.Context,
@@ -22,11 +25,11 @@ func PrefixDecoratorFunc(
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case received, open := <-input:
 			if !open {
 				return nil
 			}
+
 			value = received
 		}
 
@@ -41,7 +44,6 @@ func PrefixDecoratorFunc(
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case output <- value:
 		}
 	}
@@ -53,7 +55,7 @@ func SeparatorFunc(
 	outputs []chan string,
 ) error {
 	if len(outputs) == 0 {
-		return errors.New("separator has no output channels")
+		return errNoOutputChannels
 	}
 
 	nextOutput := 0
@@ -64,18 +66,17 @@ func SeparatorFunc(
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case received, open := <-input:
 			if !open {
 				return nil
 			}
+
 			value = received
 		}
 
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case outputs[nextOutput] <- value:
 			nextOutput = (nextOutput + 1) % len(outputs)
 		}
@@ -92,7 +93,6 @@ func MultiplexerFunc(
 	}
 
 	var group sync.WaitGroup
-
 	group.Add(len(inputs))
 
 	for _, source := range inputs {
@@ -105,11 +105,11 @@ func MultiplexerFunc(
 				select {
 				case <-ctx.Done():
 					return
-
 				case received, open := <-input:
 					if !open {
 						return
 					}
+
 					value = received
 				}
 
@@ -120,7 +120,6 @@ func MultiplexerFunc(
 				select {
 				case <-ctx.Done():
 					return
-
 				case output <- value:
 				}
 			}

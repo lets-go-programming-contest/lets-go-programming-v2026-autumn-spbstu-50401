@@ -12,60 +12,18 @@ var (
 	errConveyerStopped = errors.New("conveyer stopped")
 )
 
-type conveyer interface {
-	RegisterDecorator(
-		fn func(
-		ctx context.Context,
-		input chan string,
-		output chan string,
-	) error,
-		input string,
-		output string,
-	)
-
-	RegisterMultiplexer(
-		fn func(
-		ctx context.Context,
-		inputs []chan string,
-		output chan string,
-	) error,
-		inputs []string,
-		output string,
-	)
-
-	RegisterSeparator(
-		fn func(
-		ctx context.Context,
-		input chan string,
-		outputs []chan string,
-	) error,
-		input string,
-		outputs []string,
-	)
-
-	Run(ctx context.Context) error
-
-	Send(input string, data string) error
-
-	Recv(output string) (string, error)
-}
-
 type worker struct {
 	execute func(context.Context) error
 	outputs []string
 }
 
 type Conveyer struct {
-	size int
-
-	mu sync.RWMutex
-
+	size    int
+	mu      sync.RWMutex
 	channels map[string]chan string
-	workers  []worker
-
+	workers []worker
 	started bool
 	stopped bool
-
 	done    chan struct{}
 	senders sync.WaitGroup
 }
@@ -77,22 +35,26 @@ func New(size int) *Conveyer {
 
 	return &Conveyer{
 		size:     size,
+		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
 		workers:  make([]worker, 0),
+		started:  false,
+		stopped:  false,
 		done:     make(chan struct{}),
+		senders:  sync.WaitGroup{},
 	}
 }
 
 func (c *Conveyer) channelLocked(name string) chan string {
-	ch, exists := c.channels[name]
+	channel, exists := c.channels[name]
 	if exists {
-		return ch
+		return channel
 	}
 
-	ch = make(chan string, c.size)
-	c.channels[name] = ch
+	channel = make(chan string, c.size)
+	c.channels[name] = channel
 
-	return ch
+	return channel
 }
 
 func uniqueNames(names []string) []string {
@@ -112,7 +74,11 @@ func uniqueNames(names []string) []string {
 }
 
 func (c *Conveyer) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	fn func(
+	ctx context.Context,
+	input chan string,
+	output chan string,
+) error,
 	input string,
 	output string,
 ) {
@@ -141,7 +107,11 @@ func (c *Conveyer) RegisterDecorator(
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	fn func(
+	ctx context.Context,
+	inputs []chan string,
+	output chan string,
+) error,
 	inputs []string,
 	output string,
 ) {
@@ -175,7 +145,11 @@ func (c *Conveyer) RegisterMultiplexer(
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	fn func(
+	ctx context.Context,
+	input chan string,
+	outputs []chan string,
+) error,
 	input string,
 	outputs []string,
 ) {
@@ -191,8 +165,8 @@ func (c *Conveyer) RegisterSeparator(
 	}
 
 	source := c.channelLocked(input)
-
 	destinations := make([]chan string, 0, len(outputs))
+
 	for _, name := range outputs {
 		destinations = append(destinations, c.channelLocked(name))
 	}
@@ -207,44 +181,36 @@ func (c *Conveyer) RegisterSeparator(
 	c.workers = append(c.workers, task)
 }
 
-func (c *Conveyer) Run(ctx context.Context) error {
-	c.mu.Lock()
-
-	if c.started || c.stopped {
-		c.mu.Unlock()
-		return errAlreadyStarted
-	}
-
-	c.started = true
-
-	tasks := append([]worker(nil), c.workers...)
-
-	streams := make(map[string]chan string, len(c.channels))
-	for name, stream := range c.channels {
-		streams[name] = stream
-	}
-
-	c.mu.Unlock()
-
-	runContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-
+func countProducers(
+	tasks []worker,
+	streams map[string]chan string,
+) map[chan string]int {
 	producers := make(map[chan string]int)
 
 	for _, task := range tasks {
 		for _, name := range task.outputs {
-			if stream, exists := streams[name]; exists {
-				producers[stream]++
+			stream, exists := streams[name]
+			if !exists {
+				continue
 			}
+
+			producers[stream]++
 		}
 	}
 
-	var closeMu sync.Mutex
+	return producers
+}
+
+func createFinisher(
+	streams map[string]chan string,
+	producers map[chan string]int,
+) func([]string) {
+	var closeMutex sync.Mutex
 	closed := make(map[chan string]bool)
 
-	finish := func(outputs []string) {
-		closeMu.Lock()
-		defer closeMu.Unlock()
+	return func(outputs []string) {
+		closeMutex.Lock()
+		defer closeMutex.Unlock()
 
 		for _, name := range outputs {
 			stream, exists := streams[name]
@@ -260,9 +226,63 @@ func (c *Conveyer) Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func waitForWorkers(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	allFinished <-chan struct{},
+	errorsFound <-chan error,
+) error {
+	var executionError error
+
+	select {
+	case executionError = <-errorsFound:
+		cancel()
+	case <-ctx.Done():
+		cancel()
+	case <-allFinished:
+	}
+
+	<-allFinished
+
+	if executionError == nil {
+		select {
+		case executionError = <-errorsFound:
+		default:
+		}
+	}
+
+	return executionError
+}
+
+func (c *Conveyer) Run(ctx context.Context) error {
+	c.mu.Lock()
+
+	if c.started || c.stopped {
+		c.mu.Unlock()
+
+		return errAlreadyStarted
+	}
+
+	c.started = true
+
+	tasks := append([]worker(nil), c.workers...)
+	streams := make(map[string]chan string, len(c.channels))
+
+	for name, stream := range c.channels {
+		streams[name] = stream
+	}
+
+	c.mu.Unlock()
+
+	runContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	producers := countProducers(tasks, streams)
+	finish := createFinisher(streams, producers)
 
 	var group sync.WaitGroup
-
 	errorsFound := make(chan error, len(tasks))
 
 	for _, task := range tasks {
@@ -288,26 +308,12 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		close(allFinished)
 	}()
 
-	var executionError error
-
-	select {
-	case executionError = <-errorsFound:
-		cancel()
-
-	case <-ctx.Done():
-		cancel()
-
-	case <-allFinished:
-	}
-
-	<-allFinished
-
-	if executionError == nil {
-		select {
-		case executionError = <-errorsFound:
-		default:
-		}
-	}
+	executionError := waitForWorkers(
+		ctx,
+		cancel,
+		allFinished,
+		errorsFound,
+	)
 
 	c.mu.Lock()
 	c.stopped = true
@@ -316,16 +322,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	c.senders.Wait()
 
-	closeMu.Lock()
-
-	for _, stream := range streams {
-		if !closed[stream] {
-			close(stream)
-			closed[stream] = true
-		}
-	}
-
-	closeMu.Unlock()
+	closeRemainingStreams(streams)
 
 	if executionError != nil {
 		return executionError
@@ -334,17 +331,32 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	return nil
 }
 
+func closeRemainingStreams(streams map[string]chan string) {
+	closed := make(map[chan string]bool)
+
+	for _, stream := range streams {
+		if closed[stream] {
+			continue
+		}
+
+		close(stream)
+		closed[stream] = true
+	}
+}
+
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
 
 	stream, exists := c.channels[input]
 	if !exists {
 		c.mu.Unlock()
+
 		return errChannelNotFound
 	}
 
 	if c.stopped {
 		c.mu.Unlock()
+
 		return errConveyerStopped
 	}
 
@@ -356,7 +368,6 @@ func (c *Conveyer) Send(input string, data string) error {
 	select {
 	case <-c.done:
 		return errConveyerStopped
-
 	case stream <- data:
 		return nil
 	}
@@ -364,7 +375,9 @@ func (c *Conveyer) Send(input string, data string) error {
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.RLock()
+
 	stream, exists := c.channels[output]
+
 	c.mu.RUnlock()
 
 	if !exists {
