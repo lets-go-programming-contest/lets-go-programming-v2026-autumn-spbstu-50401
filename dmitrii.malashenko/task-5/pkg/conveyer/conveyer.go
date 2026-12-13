@@ -9,8 +9,9 @@ import (
 const undefinedData = "undefined"
 
 var (
-	ErrChanNotFound    = errors.New("chan not found")
-	ErrConveyerStopped = errors.New("conveyer stopped")
+	ErrChanNotFound           = errors.New("chan not found")
+	ErrConveyerStopped        = errors.New("conveyer stopped")
+	ErrConveyerAlreadyStarted = errors.New("conveyer already started")
 )
 
 type (
@@ -24,7 +25,7 @@ type Conveyer struct {
 	channels map[string]chan string
 	handlers []func(context.Context) error
 	size     int
-	ctx      context.Context
+	done     chan struct{}
 	senders  sync.WaitGroup
 	workers  sync.WaitGroup
 	stopped  bool
@@ -35,60 +36,62 @@ func New(size int) *Conveyer {
 	return &Conveyer{
 		channels: make(map[string]chan string),
 		size:     size,
+		done:     make(chan struct{}),
 	}
 }
 
 func (c *Conveyer) getChannel(name string) chan string {
-	if ch, ok := c.channels[name]; ok {
-		return ch
+	if channel, ok := c.channels[name]; ok {
+		return channel
 	}
 
-	ch := make(chan string, c.size)
-	c.channels[name] = ch
-	return ch
+	channel := make(chan string, c.size)
+	c.channels[name] = channel
+
+	return channel
 }
 
-func (c *Conveyer) RegisterDecorator(fn decoratorFunc, input, output string) {
+func (c *Conveyer) RegisterDecorator(handler decoratorFunc, input, output string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	in := c.getChannel(input)
-	out := c.getChannel(output)
+	inputChannel := c.getChannel(input)
+	outputChannel := c.getChannel(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, in, out)
+		return handler(ctx, inputChannel, outputChannel)
 	})
 }
 
-func (c *Conveyer) RegisterMultiplexer(fn multiplexerFunc, inputs []string, output string) {
+func (c *Conveyer) RegisterMultiplexer(handler multiplexerFunc, inputs []string, output string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	in := make([]chan string, len(inputs))
+	inputChannels := make([]chan string, len(inputs))
 	for i, name := range inputs {
-		in[i] = c.getChannel(name)
+		inputChannels[i] = c.getChannel(name)
 	}
 
-	out := c.getChannel(output)
+	outputChannel := c.getChannel(output)
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, in, out)
+		return handler(ctx, inputChannels, outputChannel)
 	})
 }
 
-func (c *Conveyer) RegisterSeparator(fn separatorFunc, input string, outputs []string) {
+func (c *Conveyer) RegisterSeparator(handler separatorFunc, input string, outputs []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	in := c.getChannel(input)
-	out := make([]chan string, len(outputs))
+	inputChannel := c.getChannel(input)
+	outputChannels := make([]chan string, len(outputs))
 
 	for i, name := range outputs {
-		out[i] = c.getChannel(name)
+		outputChannels[i] = c.getChannel(name)
 	}
 
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, in, out)
+		return handler(ctx, inputChannel, outputChannels)
 	})
 }
 
@@ -97,12 +100,11 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	if c.started {
 		c.mu.Unlock()
-		return errors.New("conveyer already started")
+		return ErrConveyerAlreadyStarted
 	}
 
 	c.started = true
 	ctx, cancel := context.WithCancel(ctx)
-	c.ctx = ctx
 
 	handlers := append([]func(context.Context) error(nil), c.handlers...)
 	c.mu.Unlock()
@@ -133,15 +135,17 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.stopped = true
-	cancel()
+	close(c.done)
 	c.mu.Unlock()
+
+	cancel()
 
 	c.senders.Wait()
 	c.workers.Wait()
 
 	c.mu.Lock()
-	for _, ch := range c.channels {
-		close(ch)
+	for _, channel := range c.channels {
+		close(channel)
 	}
 	c.mu.Unlock()
 
@@ -151,52 +155,46 @@ func (c *Conveyer) Run(ctx context.Context) error {
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.RLock()
 
-	ch, ok := c.channels[input]
+	channel, ok := c.channels[input]
 	if !ok {
 		c.mu.RUnlock()
+
 		return ErrChanNotFound
 	}
 
 	if c.stopped {
 		c.mu.RUnlock()
+
 		return ErrConveyerStopped
 	}
 
-	started := c.started
-	ctx := c.ctx
 	c.senders.Add(1)
-
 	c.mu.RUnlock()
 
 	defer c.senders.Done()
 
-	if !started {
-		ch <- data
-		return nil
-	}
-
-	return sendData(ctx, ch, data)
+	return sendData(c.done, channel, data)
 }
 
-func sendData(ctx context.Context, ch chan string, data string) error {
+func sendData(done <-chan struct{}, channel chan string, data string) error {
 	select {
-	case <-ctx.Done():
+	case <-done:
 		return ErrConveyerStopped
-	case ch <- data:
+	case channel <- data:
 		return nil
 	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.RLock()
-	ch, ok := c.channels[output]
+	channel, ok := c.channels[output]
 	c.mu.RUnlock()
 
 	if !ok {
 		return "", ErrChanNotFound
 	}
 
-	data, ok := <-ch
+	data, ok := <-channel
 	if !ok {
 		return undefinedData, nil
 	}

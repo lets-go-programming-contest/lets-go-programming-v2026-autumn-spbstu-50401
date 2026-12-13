@@ -1,5 +1,3 @@
 package main
 
-func main() {
-	println("initial")
-}
+func main() {}
