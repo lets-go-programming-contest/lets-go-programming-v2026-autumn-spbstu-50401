@@ -1,5 +1,8 @@
 module github.com/lulliloo-ui/task-5
 
-go 1.25.0
+go 1.22.2
 
-require golang.org/x/sync v0.22.0 // indirect
+require (
+	github.com/stretchr/testify v1.10.0 // indirect
+	golang.org/x/sync v0.10.0 // indirect
+)
