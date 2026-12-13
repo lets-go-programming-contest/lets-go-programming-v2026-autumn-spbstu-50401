@@ -120,3 +120,49 @@ func (c *Conveyer) RegisterSeparator(
 		return handler(ctx, inChan, outChans)
 	})
 }
+
+func (c *Conveyer) Send(input string, data string) error {
+	c.mu.Lock()
+
+	channel, ok := c.chans[input]
+	if !ok {
+		c.mu.Unlock()
+
+		return errUnknownChannel
+	}
+
+	if c.stopped {
+		c.mu.Unlock()
+
+		return errStopped
+	}
+
+	// Shutdown bars new senders before waiting for pending sends.
+	c.senders.Add(1)
+	c.mu.Unlock()
+	defer c.senders.Done()
+
+	select {
+	case channel <- data:
+		return nil
+	case <-c.done:
+		return errStopped
+	}
+}
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	c.mu.Lock()
+	channel, open := c.chans[output]
+	c.mu.Unlock()
+
+	if !open {
+		return "", errUnknownChannel
+	}
+
+	data, open := <-channel
+	if !open {
+		return "undefined", nil
+	}
+
+	return data, nil
+}
