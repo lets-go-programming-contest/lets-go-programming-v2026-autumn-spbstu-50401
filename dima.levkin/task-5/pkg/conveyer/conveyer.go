@@ -121,6 +121,56 @@ func (c *Conveyer) RegisterSeparator(
 	})
 }
 
+func (c *Conveyer) Run(ctx context.Context) error {
+	c.mu.Lock()
+	if c.started {
+		c.mu.Unlock()
+
+		return errStarted
+	}
+
+	c.started = true
+	c.mu.Unlock()
+
+	runCtx, cancel := context.WithCancel(ctx)
+	errChan := make(chan error, len(c.handlers))
+
+	var workers sync.WaitGroup
+	for _, handler := range c.handlers {
+		workers.Add(1)
+
+		go func() {
+			defer workers.Done()
+
+			err := handler(runCtx)
+			if err != nil {
+				errChan <- err
+			}
+		}()
+	}
+
+	var err error
+	select {
+	case <-ctx.Done():
+	case err = <-errChan:
+	}
+
+	cancel()
+	c.mu.Lock()
+	c.stopped = true
+	close(c.done)
+	c.mu.Unlock()
+
+	workers.Wait()
+	c.senders.Wait()
+
+	for _, channel := range c.chans {
+		close(channel)
+	}
+
+	return err
+}
+
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
 
