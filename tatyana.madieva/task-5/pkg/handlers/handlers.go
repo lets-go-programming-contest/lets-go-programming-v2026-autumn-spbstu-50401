@@ -9,6 +9,8 @@ import (
 
 const prefix = "decorated: "
 
+var errCantBeDecorated = errors.New("can't be decorated")
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
 		select {
@@ -20,7 +22,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if strings.Contains(data, "no decorator") {
-				return errors.New("can't be decorated")
+				return errCantBeDecorated
 			}
 
 			if !strings.HasPrefix(data, prefix) {
@@ -41,7 +43,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 		return nil
 	}
 
-	i := 0
+	ioutputIndex := 0
 
 	for {
 		select {
@@ -52,7 +54,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 				return nil
 			}
 
-			target := outputs[i%len(outputs)]
+			target := outputs[ioutputIndex%len(outputs)]
 
 			select {
 			case target <- data:
@@ -60,19 +62,19 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 				return nil
 			}
 
-			i++
+			ioutputIndex++
 		}
 	}
 }
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
 	for _, input := range inputs {
-		wg.Add(1)
+		waitGroup.Add(1)
 
 		go func(input chan string) {
-			defer wg.Done()
+			defer waitGroup.Done()
 
 			for {
 				select {
@@ -98,6 +100,6 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 		}(input)
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
 	return nil
 }
