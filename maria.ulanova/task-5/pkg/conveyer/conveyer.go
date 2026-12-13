@@ -111,23 +111,19 @@ func (c *Conveyer) Send(input string, data string) error {
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-
 	channel, ok := c.channels[output]
+	c.mu.RUnlock()
+
 	if !ok {
 		return "", errChanNotFound
 	}
 
-	select {
-	case <-c.done:
+	value, opened := <-channel
+	if !opened {
 		return "undefined", nil
-	case value, opened := <-channel:
-		if !opened {
-			return "undefined", nil
-		}
-
-		return value, nil
 	}
+
+	return value, nil
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
