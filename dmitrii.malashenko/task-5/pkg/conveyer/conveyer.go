@@ -23,16 +23,18 @@ type Conveyer struct {
 	mu       sync.RWMutex
 	channels map[string]chan string
 	handlers []func(context.Context) error
-
-	senders sync.WaitGroup
-	workers sync.WaitGroup
-	stopped bool
-	started bool
+	size     int
+	ctx      context.Context
+	senders  sync.WaitGroup
+	workers  sync.WaitGroup
+	stopped  bool
+	started  bool
 }
 
 func New(size int) *Conveyer {
 	return &Conveyer{
 		channels: make(map[string]chan string),
+		size:     size,
 	}
 }
 
@@ -41,16 +43,12 @@ func (c *Conveyer) getChannel(name string) chan string {
 		return ch
 	}
 
-	ch := make(chan string, 0)
+	ch := make(chan string, c.size)
 	c.channels[name] = ch
 	return ch
 }
 
-func (c *Conveyer) RegisterDecorator(
-	fn decoratorFunc,
-	input string,
-	output string,
-) {
+func (c *Conveyer) RegisterDecorator(fn decoratorFunc, input, output string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -62,11 +60,7 @@ func (c *Conveyer) RegisterDecorator(
 	})
 }
 
-func (c *Conveyer) RegisterMultiplexer(
-	fn multiplexerFunc,
-	inputs []string,
-	output string,
-) {
+func (c *Conveyer) RegisterMultiplexer(fn multiplexerFunc, inputs []string, output string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -82,11 +76,7 @@ func (c *Conveyer) RegisterMultiplexer(
 	})
 }
 
-func (c *Conveyer) RegisterSeparator(
-	fn separatorFunc,
-	input string,
-	outputs []string,
-) {
+func (c *Conveyer) RegisterSeparator(fn separatorFunc, input string, outputs []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -111,11 +101,11 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	}
 
 	c.started = true
+	ctx, cancel := context.WithCancel(ctx)
+	c.ctx = ctx
+
 	handlers := append([]func(context.Context) error(nil), c.handlers...)
 	c.mu.Unlock()
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 
 	errCh := make(chan error, len(handlers))
 
@@ -141,10 +131,9 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	case runErr = <-errCh:
 	}
 
-	cancel()
-
 	c.mu.Lock()
 	c.stopped = true
+	cancel()
 	c.mu.Unlock()
 
 	c.senders.Wait()
@@ -174,13 +163,11 @@ func (c *Conveyer) Send(input string, data string) error {
 	}
 
 	c.senders.Add(1)
+	started := c.started
+	ctx := c.ctx
 	c.mu.RUnlock()
 
 	defer c.senders.Done()
-
-	c.mu.RLock()
-	started := c.started
-	c.mu.RUnlock()
 
 	if !started {
 		select {
@@ -189,28 +176,12 @@ func (c *Conveyer) Send(input string, data string) error {
 		}
 	}
 
-	return c.sendData(ch, data)
-}
-
-func (c *Conveyer) sendData(ch chan string, data string) error {
-	c.mu.RLock()
-	stopped := c.stopped
-	c.mu.RUnlock()
-
-	if stopped {
-		return ErrConveyerStopped
-	}
-
 	select {
+	case <-ctx.Done():
+		return ErrConveyerStopped
 	case ch <- data:
 		return nil
-	case <-c.getContextDone():
-		return ErrConveyerStopped
 	}
-}
-
-func (c *Conveyer) getContextDone() <-chan struct{} {
-	return make(chan struct{})
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
