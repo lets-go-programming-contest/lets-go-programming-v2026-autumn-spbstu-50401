@@ -6,8 +6,10 @@ import (
 	"sync"
 )
 
-var errChanNotFound = errors.New("chan not found")
-var errConveyerClosed = errors.New("conveyer is closed")
+var (
+	errChanNotFound   = errors.New("chan not found")
+	errConveyerClosed = errors.New("conveyer is closed")
+)
 
 type Conveyer struct {
 	size     int
@@ -22,6 +24,7 @@ func New(size int) *Conveyer {
 		size:     size,
 		channels: make(map[string]chan string),
 		handlers: nil,
+		closed:   false,
 	}
 }
 
