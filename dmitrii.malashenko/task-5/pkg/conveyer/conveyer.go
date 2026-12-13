@@ -171,10 +171,8 @@ func (c *Conveyer) Send(input string, data string) error {
 	defer c.senders.Done()
 
 	if !started {
-		select {
-		case ch <- data:
-			return nil
-		}
+		ch <- data
+		return nil
 	}
 
 	return sendData(ctx, ch, data)
