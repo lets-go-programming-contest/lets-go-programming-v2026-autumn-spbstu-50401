@@ -162,9 +162,10 @@ func (c *Conveyer) Send(input string, data string) error {
 		return ErrConveyerStopped
 	}
 
-	c.senders.Add(1)
 	started := c.started
 	ctx := c.ctx
+	c.senders.Add(1)
+
 	c.mu.RUnlock()
 
 	defer c.senders.Done()
@@ -176,6 +177,10 @@ func (c *Conveyer) Send(input string, data string) error {
 		}
 	}
 
+	return sendData(ctx, ch, data)
+}
+
+func sendData(ctx context.Context, ch chan string, data string) error {
 	select {
 	case <-ctx.Done():
 		return ErrConveyerStopped
