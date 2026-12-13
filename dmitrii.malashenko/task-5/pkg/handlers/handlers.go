@@ -59,6 +59,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	}
 
 	nextIndex := 0
+
 	for {
 		value, channelOpen := receive(ctx, input)
 		if !channelOpen || !send(ctx, outputs[nextIndex], value) {
@@ -82,6 +83,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	}
 
 	waitGroup.Wait()
+
 	return nil
 }
 

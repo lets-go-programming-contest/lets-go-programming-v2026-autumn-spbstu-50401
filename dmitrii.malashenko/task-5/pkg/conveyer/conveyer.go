@@ -50,6 +50,7 @@ func (c *Conveyer) channel(name string) chan string {
 	if c.channels[name] == nil {
 		c.channels[name] = make(chan string, c.size)
 	}
+
 	return c.channels[name]
 }
 
@@ -58,6 +59,7 @@ func (c *Conveyer) channelList(names []string) []chan string {
 	for index, name := range names {
 		channels[index] = c.channel(name)
 	}
+
 	return channels
 }
 
@@ -101,12 +103,14 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	if c.started.Load() {
 		return ErrConveyerAlreadyStarted
 	}
+
 	c.started.Store(true)
 
 	group, runCtx := errgroup.WithContext(ctx)
 
 	for _, handler := range c.handlers {
 		handlerFunc := handler
+
 		group.Go(func() error {
 			return handlerFunc(runCtx)
 		})
