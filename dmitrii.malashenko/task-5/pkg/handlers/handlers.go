@@ -7,131 +7,97 @@ import (
 	"sync"
 )
 
-func PrefixDecoratorFunc(
-	ctx context.Context,
-	input chan string,
-	output chan string,
-) error {
+var (
+	errNoDecorator      = errors.New("can't be decorated")
+	errNoOutputChannels = errors.New("no output channels")
+)
+
+func receive(ctx context.Context, input <-chan string) (string, bool) {
+	select {
+	case <-ctx.Done():
+		return "", false
+	case value, channelOpen := <-input:
+		return value, channelOpen
+	}
+}
+
+func send(ctx context.Context, output chan<- string, value string) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case output <- value:
+		return true
+	}
+}
+
+func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
+	const prefix = "decorated: "
+
 	for {
-		select {
-		case <-ctx.Done():
+		value, channelOpen := receive(ctx, input)
+		if !channelOpen {
 			return nil
+		}
 
-		case data, ok := <-input:
-			if !ok {
-				return nil
-			}
+		if strings.Contains(value, "no decorator") {
+			return errNoDecorator
+		}
 
-			if strings.Contains(data, "no decorator") {
-				return errors.New("can't be decorated")
-			}
+		if !strings.HasPrefix(value, prefix) {
+			value = prefix + value
+		}
 
-			if !strings.HasPrefix(data, "decorated: ") {
-				data = "decorated: " + data
-			}
-
-			select {
-			case <-ctx.Done():
-				return nil
-			case output <- data:
-			}
+		if !send(ctx, output, value) {
+			return nil
 		}
 	}
 }
 
-func SeparatorFunc(
-	ctx context.Context,
-	input chan string,
-	outputs []chan string,
-) error {
+func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
 	if len(outputs) == 0 {
-		return errors.New("no output channels")
+		return errNoOutputChannels
 	}
 
-	index := 0
-
+	nextIndex := 0
 	for {
-		select {
-		case <-ctx.Done():
+		value, channelOpen := receive(ctx, input)
+		if !channelOpen || !send(ctx, outputs[nextIndex], value) {
 			return nil
-
-		case data, ok := <-input:
-			if !ok {
-				return nil
-			}
-
-			select {
-			case <-ctx.Done():
-				return nil
-			case outputs[index] <- data:
-				index = (index + 1) % len(outputs)
-			}
 		}
+
+		nextIndex = (nextIndex + 1) % len(outputs)
 	}
 }
 
-func MultiplexerFunc(
-	ctx context.Context,
-	inputs []chan string,
-	output chan string,
-) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
+	var waitGroup sync.WaitGroup
 
-	merged := make(chan string)
+	for _, inputChannel := range inputs {
+		waitGroup.Add(1)
 
-	var wg sync.WaitGroup
-
-	for _, input := range inputs {
-		wg.Add(1)
-
-		go func(ch chan string) {
-			defer wg.Done()
-
-			for {
-				select {
-				case <-ctx.Done():
-					return
-
-				case data, ok := <-ch:
-					if !ok {
-						return
-					}
-
-					select {
-					case <-ctx.Done():
-						return
-					case merged <- data:
-					}
-				}
-			}
-		}(input)
+		go func(srcChan chan string) {
+			defer waitGroup.Done()
+			forwardData(ctx, srcChan, output)
+		}(inputChannel)
 	}
 
-	go func() {
-		wg.Wait()
-		close(merged)
-	}()
+	waitGroup.Wait()
+	return nil
+}
 
+func forwardData(ctx context.Context, inputChannel <-chan string, outputChannel chan<- string) {
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
+		value, channelOpen := receive(ctx, inputChannel)
+		if !channelOpen {
+			return
+		}
 
-		case data, ok := <-merged:
-			if !ok {
-				return nil
-			}
+		if strings.Contains(value, "no multiplexer") {
+			continue
+		}
 
-			if strings.Contains(data, "no multiplexer") {
-				continue
-			}
-
-			select {
-			case <-ctx.Done():
-				return nil
-			case output <- data:
-			}
+		if !send(ctx, outputChannel, value) {
+			return
 		}
 	}
 }
