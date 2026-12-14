@@ -186,8 +186,10 @@ func (c *Conveyer) Send(input string, data string) error {
 
 		return errStopped
 	}
+
 	c.senders.Add(1)
 	c.mu.Unlock()
+
 	defer c.senders.Done()
 
 	select {
