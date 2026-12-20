@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -26,5 +27,52 @@ func TestGetNames(t *testing.T) {
 	names, err := dbService.GetNames()
 	require.NoError(t, err)
 	require.Equal(t, expectedNames, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetNamesQueryError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	expectedErr := errors.New("Query error")
+	mock.ExpectQuery("SELECT name FROM users").WillReturnError(expectedErr)
+
+	names, err := dbService.GetNames()
+	require.ErrorIs(t, err, expectedErr)
+	require.Nil(t, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetNamesScanError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
+	mock.ExpectQuery("SELECT name FROM users").WillReturnRows(rows)
+
+	names, err := dbService.GetNames()
+	require.ErrorContains(t, err, "rows scanning")
+	require.Nil(t, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetNamesRowsError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	expectedErr := errors.New("Rows error")
+	rows := sqlmock.NewRows([]string{"name"}).AddRow("Ivan").AddRow("Anna")
+	rows.RowError(1, expectedErr)
+	mock.ExpectQuery("SELECT name FROM users").WillReturnRows(rows)
+
+	names, err := dbService.GetNames()
+	require.ErrorIs(t, err, expectedErr)
+	require.Nil(t, names)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
