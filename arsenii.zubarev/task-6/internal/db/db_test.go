@@ -76,3 +76,71 @@ func TestGetNamesRowsError(t *testing.T) {
 	require.Nil(t, names)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestGetUniqueNames(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	expectedNames := []string{"Ivan", "Anna"}
+
+	rows := sqlmock.NewRows([]string{"name"})
+	for _, name := range expectedNames {
+		rows.AddRow(name)
+	}
+
+	mock.ExpectQuery("SELECT DISTINCT name FROM users").WillReturnRows(rows)
+
+	names, err := dbService.GetUniqueNames()
+	require.NoError(t, err)
+	require.Equal(t, expectedNames, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetUniqueNamesQueryError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	expectedErr := errors.New("Query error")
+	mock.ExpectQuery("SELECT DISTINCT name FROM users").WillReturnError(expectedErr)
+
+	names, err := dbService.GetUniqueNames()
+	require.ErrorIs(t, err, expectedErr)
+	require.Nil(t, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetUniqueNamesScanError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
+	mock.ExpectQuery("SELECT DISTINCT name FROM users").WillReturnRows(rows)
+
+	names, err := dbService.GetUniqueNames()
+	require.ErrorContains(t, err, "rows scanning")
+	require.Nil(t, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetUniqueNamesRowsError(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	dbService := db.New(mockDB)
+	expectedErr := errors.New("Rows error")
+	rows := sqlmock.NewRows([]string{"name"}).AddRow("Ivan").AddRow("Anna")
+	rows.RowError(1, expectedErr)
+	mock.ExpectQuery("SELECT DISTINCT name FROM users").WillReturnRows(rows)
+
+	names, err := dbService.GetUniqueNames()
+	require.ErrorIs(t, err, expectedErr)
+	require.Nil(t, names)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
