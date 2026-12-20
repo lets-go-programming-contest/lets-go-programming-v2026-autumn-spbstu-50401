@@ -10,7 +10,7 @@ import (
 	myWifi "github.com/z1u1b/task-6/internal/wifi"
 )
 
-var errInterfaces = errors.New("Interfaces error")
+var errInterfaces = errors.New("interfaces error")
 
 func TestGetAddresses(t *testing.T) {
 	t.Parallel()

@@ -10,8 +10,8 @@ import (
 )
 
 var (
-	errQuery = errors.New("Query error")
-	errRows  = errors.New("Rows error")
+	errQuery = errors.New("query error")
+	errRows  = errors.New("rows error")
 )
 
 func TestGetNames(t *testing.T) {
