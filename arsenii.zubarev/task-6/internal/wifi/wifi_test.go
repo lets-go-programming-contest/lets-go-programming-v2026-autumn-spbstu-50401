@@ -10,7 +10,11 @@ import (
 	myWifi "github.com/z1u1b/task-6/internal/wifi"
 )
 
+var errInterfaces = errors.New("Interfaces error")
+
 func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
 	mockWifi := NewWiFiHandle(t)
 	wifiService := myWifi.New(mockWifi)
 
@@ -19,7 +23,7 @@ func TestGetAddresses(t *testing.T) {
 		{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
 	}
 
-	var interfaces []*wifi.Interface
+	interfaces := make([]*wifi.Interface, 0, len(expectedAddrs))
 	for _, addr := range expectedAddrs {
 		interfaces = append(interfaces, &wifi.Interface{HardwareAddr: addr})
 	}
@@ -32,9 +36,11 @@ func TestGetAddresses(t *testing.T) {
 }
 
 func TestGetAddressesError(t *testing.T) {
+	t.Parallel()
+
 	mockWifi := NewWiFiHandle(t)
 	wifiService := myWifi.New(mockWifi)
-	expectedErr := errors.New("Interfaces error")
+	expectedErr := errInterfaces
 	mockWifi.On("Interfaces").Return(nil, expectedErr).Once()
 
 	addrs, err := wifiService.GetAddresses()
@@ -43,11 +49,13 @@ func TestGetAddressesError(t *testing.T) {
 }
 
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	mockWifi := NewWiFiHandle(t)
 	wifiService := myWifi.New(mockWifi)
 	expectedNames := []string{"wlan0", "wlan1"}
 
-	var interfaces []*wifi.Interface
+	interfaces := make([]*wifi.Interface, 0, len(expectedNames))
 	for _, name := range expectedNames {
 		interfaces = append(interfaces, &wifi.Interface{Name: name})
 	}
@@ -60,9 +68,11 @@ func TestGetNames(t *testing.T) {
 }
 
 func TestGetNamesError(t *testing.T) {
+	t.Parallel()
+
 	mockWifi := NewWiFiHandle(t)
 	wifiService := myWifi.New(mockWifi)
-	expectedErr := errors.New("Interfaces error")
+	expectedErr := errInterfaces
 	mockWifi.On("Interfaces").Return(nil, expectedErr).Once()
 
 	names, err := wifiService.GetNames()
