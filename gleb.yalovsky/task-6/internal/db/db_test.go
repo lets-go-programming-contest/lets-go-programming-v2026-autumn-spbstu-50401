@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newTestService(t *testing.T) (db.DBService, sqlmock.Sqlmock) {
+func newTestService(t *testing.T, query string) (db.DBService, *sqlmock.ExpectedQuery) {
 	t.Helper()
 
 	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
@@ -22,7 +22,7 @@ func newTestService(t *testing.T) (db.DBService, sqlmock.Sqlmock) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	return db.New(conn), mock
+	return db.New(conn), mock.ExpectQuery(query)
 }
 
 func TestGetNames(t *testing.T) {
@@ -33,9 +33,9 @@ func TestGetNames(t *testing.T) {
 	t.Run("keeps order and duplicates", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
+		service, expectedQuery := newTestService(t, query)
 		rows := sqlmock.NewRows([]string{"name"}).AddRow("Ivan").AddRow("Anna").AddRow("Ivan")
-		mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		expectedQuery.WillReturnRows(rows).RowsWillBeClosed()
 
 		names, err := service.GetNames()
 		require.NoError(t, err)
@@ -53,9 +53,9 @@ func TestGetUniqueNames(t *testing.T) {
 	t.Run("returns distinct names", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
+		service, expectedQuery := newTestService(t, query)
 		rows := sqlmock.NewRows([]string{"name"}).AddRow("Ivan").AddRow("Anna")
-		mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		expectedQuery.WillReturnRows(rows).RowsWillBeClosed()
 
 		names, err := service.GetUniqueNames()
 		require.NoError(t, err)
@@ -71,9 +71,9 @@ func testNameQueries(t *testing.T, query string, getNames func(db.DBService) ([]
 	t.Run("empty result", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
+		service, expectedQuery := newTestService(t, query)
 		rows := sqlmock.NewRows([]string{"name"})
-		mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		expectedQuery.WillReturnRows(rows).RowsWillBeClosed()
 
 		names, err := getNames(service)
 		require.NoError(t, err)
@@ -83,8 +83,8 @@ func testNameQueries(t *testing.T, query string, getNames func(db.DBService) ([]
 	t.Run("query error", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
-		mock.ExpectQuery(query).WillReturnError(sql.ErrConnDone)
+		service, expectedQuery := newTestService(t, query)
+		expectedQuery.WillReturnError(sql.ErrConnDone)
 
 		names, err := getNames(service)
 		require.ErrorIs(t, err, sql.ErrConnDone)
@@ -95,9 +95,9 @@ func testNameQueries(t *testing.T, query string, getNames func(db.DBService) ([]
 	t.Run("scan error", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
+		service, expectedQuery := newTestService(t, query)
 		rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
-		mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		expectedQuery.WillReturnRows(rows).RowsWillBeClosed()
 
 		names, err := getNames(service)
 		require.ErrorContains(t, err, "rows scanning:")
@@ -107,10 +107,10 @@ func testNameQueries(t *testing.T, query string, getNames func(db.DBService) ([]
 	t.Run("row error", func(t *testing.T) {
 		t.Parallel()
 
-		service, mock := newTestService(t)
+		service, expectedQuery := newTestService(t, query)
 		rows := sqlmock.NewRows([]string{"name"}).AddRow("Ivan").AddRow("Anna")
 		rows.RowError(1, io.ErrUnexpectedEOF)
-		mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		expectedQuery.WillReturnRows(rows).RowsWillBeClosed()
 
 		names, err := getNames(service)
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
