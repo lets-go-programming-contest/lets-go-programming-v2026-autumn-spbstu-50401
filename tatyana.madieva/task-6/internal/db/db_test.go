@@ -10,6 +10,12 @@ import (
 	"github.com/lulliloo-ui/task-6/internal/db"
 )
 
+//nolint:gochecknoglobals // static test errors
+var (
+	errExpected = errors.New("ExpectedError")
+	errRows     = errors.New("rows error")
+)
+
 type rowTestDB struct {
 	names       []string
 	errExpected error
@@ -22,7 +28,7 @@ var testTable = []rowTestDB{
 	},
 	{
 		names:       nil,
-		errExpected: errors.New("ExpectedError"),
+		errExpected: errExpected,
 	},
 }
 
@@ -88,18 +94,17 @@ func TestGetNamesRowsErr(t *testing.T) {
 
 	dbService := db.New(mockDB)
 
-	rowsErr := errors.New("rows error")
 	mock.ExpectQuery("SELECT name FROM users").
 		WillReturnRows(sqlmock.NewRows([]string{"name"}).
 			AddRow("Ivan").
 			AddRow("Gena").
-			RowError(1, rowsErr))
+			RowError(1, errRows))
 
 	names, err := dbService.GetNames()
 	require.Error(t, err)
 	require.Nil(t, names)
 	require.Contains(t, err.Error(), "rows error")
-	require.ErrorIs(t, err, rowsErr)
+	require.ErrorIs(t, err, errRows)
 }
 
 func TestGetUniqueNames(t *testing.T) {
@@ -164,18 +169,17 @@ func TestGetUniqueNamesRowsErr(t *testing.T) {
 
 	dbService := db.New(mockDB)
 
-	rowsErr := errors.New("rows error")
 	mock.ExpectQuery("SELECT DISTINCT name FROM users").
 		WillReturnRows(sqlmock.NewRows([]string{"name"}).
 			AddRow("Ivan").
 			AddRow("Gena").
-			RowError(1, rowsErr))
+			RowError(1, errRows))
 
 	names, err := dbService.GetUniqueNames()
 	require.Error(t, err)
 	require.Nil(t, names)
 	require.Contains(t, err.Error(), "rows error")
-	require.ErrorIs(t, err, rowsErr)
+	require.ErrorIs(t, err, errRows)
 }
 
 func mockDBRows(names []string) *sqlmock.Rows {

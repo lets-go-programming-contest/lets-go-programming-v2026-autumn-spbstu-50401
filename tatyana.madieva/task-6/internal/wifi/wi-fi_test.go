@@ -12,6 +12,9 @@ import (
 	myWifi "github.com/lulliloo-ui/task-6/internal/wifi"
 )
 
+//nolint:gochecknoglobals // static test error
+var errExpected = errors.New("ExpectedError")
+
 type rowTestSysInfo struct {
 	addrs       []string
 	errExpected error
@@ -23,7 +26,7 @@ var testTable = []rowTestSysInfo{
 		addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
 	},
 	{
-		errExpected: errors.New("ExpectedError"),
+		errExpected: errExpected,
 	},
 }
 
