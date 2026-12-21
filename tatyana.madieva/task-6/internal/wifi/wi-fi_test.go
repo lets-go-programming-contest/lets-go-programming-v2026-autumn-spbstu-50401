@@ -17,6 +17,7 @@ type rowTestSysInfo struct {
 	errExpected error
 }
 
+//nolint:gochecknoglobals // test table for table-driven tests
 var testTable = []rowTestSysInfo{
 	{
 		addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
@@ -27,8 +28,12 @@ var testTable = []rowTestSysInfo{
 }
 
 func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
 	for i, row := range testTable {
 		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
 			wifiService := myWifi.New(mockWifi)
 
@@ -38,6 +43,7 @@ func TestGetAddresses(t *testing.T) {
 
 			if row.errExpected != nil {
 				require.ErrorIs(t, err, row.errExpected, "row: %d", i)
+
 				return
 			}
 
@@ -48,8 +54,12 @@ func TestGetAddresses(t *testing.T) {
 }
 
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	for i, row := range testTable {
 		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
 			wifiService := myWifi.New(mockWifi)
 
@@ -59,6 +69,7 @@ func TestGetNames(t *testing.T) {
 
 			if row.errExpected != nil {
 				require.ErrorIs(t, err, row.errExpected, "row: %d", i)
+
 				return
 			}
 
@@ -69,12 +80,14 @@ func TestGetNames(t *testing.T) {
 }
 
 func mockIfaces(addrs []string) []*wifi.Interface {
-	var interfaces []*wifi.Interface
+	interfaces := make([]*wifi.Interface, 0, len(addrs))
+
 	for i, addrStr := range addrs {
 		hwAddr := parseMAC(addrStr)
 		if hwAddr == nil {
 			continue
 		}
+
 		iface := &wifi.Interface{
 			Index:        i + 1,
 			Name:         fmt.Sprintf("eth%d", i+1),
@@ -84,16 +97,20 @@ func mockIfaces(addrs []string) []*wifi.Interface {
 			Type:         wifi.InterfaceTypeAPVLAN,
 			Frequency:    0,
 		}
+
 		interfaces = append(interfaces, iface)
 	}
+
 	return interfaces
 }
 
 func parseMACs(macStr []string) []net.HardwareAddr {
-	var addrs []net.HardwareAddr
+	addrs := make([]net.HardwareAddr, 0, len(macStr))
+
 	for _, addr := range macStr {
 		addrs = append(addrs, parseMAC(addr))
 	}
+
 	return addrs
 }
 
@@ -102,13 +119,16 @@ func parseMAC(macStr string) net.HardwareAddr {
 	if err != nil {
 		return nil
 	}
+
 	return hwAddr
 }
 
 func expectedNames(addrs []string) []string {
-	var names []string
+	names := make([]string, 0, len(addrs))
+
 	for i := range addrs {
 		names = append(names, fmt.Sprintf("eth%d", i+1))
 	}
+
 	return names
 }
