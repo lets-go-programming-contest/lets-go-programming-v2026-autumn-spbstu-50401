@@ -12,7 +12,6 @@ import (
 	myWifi "github.com/lulliloo-ui/task-6/internal/wifi"
 )
 
-//nolint:gochecknoglobals // static test error
 var errExpected = errors.New("ExpectedError")
 
 type rowTestSysInfo struct {

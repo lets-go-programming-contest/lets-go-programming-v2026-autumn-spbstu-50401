@@ -10,7 +10,6 @@ import (
 	"github.com/lulliloo-ui/task-6/internal/db"
 )
 
-//nolint:gochecknoglobals // static test errors
 var (
 	errExpected = errors.New("ExpectedError")
 	errRows     = errors.New("rows error")
