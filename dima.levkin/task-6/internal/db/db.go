@@ -33,15 +33,19 @@ func (service DBService) queryNames(query string) ([]string, error) {
 	defer rows.Close()
 
 	var names []string
+
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return nil, fmt.Errorf("scan name: %w", err)
 		}
+
 		names = append(names, name)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read names: %w", err)
 	}
+
 	return names, nil
 }

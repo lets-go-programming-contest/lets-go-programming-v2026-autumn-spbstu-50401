@@ -22,10 +22,13 @@ func (fake *fakeWiFi) Interfaces() ([]*wifi.Interface, error) {
 }
 
 func TestWiFiService(t *testing.T) {
+	t.Parallel()
+
 	mac, err := net.ParseMAC("00:11:22:33:44:55")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	deviceError := errors.New("device unavailable")
 	tests := []struct {
 		name      string
@@ -38,21 +41,28 @@ func TestWiFiService(t *testing.T) {
 		{"empty", fakeWiFi{}, nil, nil, nil},
 		{"error", fakeWiFi{err: deviceError}, nil, nil, deviceError},
 	}
+
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			device := tc.fake
 			app := service.New(&device)
 			addresses, addressErr := app.GetAddresses()
 			names, nameErr := app.GetNames()
+
 			if !errors.Is(addressErr, tc.wantError) || !errors.Is(nameErr, tc.wantError) {
 				t.Fatalf("errors = %v, %v", addressErr, nameErr)
 			}
+
 			if !reflect.DeepEqual(addresses, tc.addresses) {
 				t.Fatalf("addresses = %v, want %v", addresses, tc.addresses)
 			}
+
 			if !reflect.DeepEqual(names, tc.names) {
 				t.Fatalf("names = %v, want %v", names, tc.names)
 			}
+
 			if device.calls != 2 {
 				t.Fatalf("Interfaces called %d times, want 2", device.calls)
 			}
