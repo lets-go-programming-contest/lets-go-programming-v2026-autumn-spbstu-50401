@@ -10,6 +10,8 @@ import (
 	service "github.com/qqiwi/task-6/internal/wifi"
 )
 
+var errDeviceUnavailable = errors.New("device unavailable")
+
 type fakeWiFi struct {
 	interfaces []*wifi.Interface
 	err        error
@@ -18,6 +20,7 @@ type fakeWiFi struct {
 
 func (fake *fakeWiFi) Interfaces() ([]*wifi.Interface, error) {
 	fake.calls++
+
 	return fake.interfaces, fake.err
 }
 
@@ -29,7 +32,6 @@ func TestWiFiService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deviceError := errors.New("device unavailable")
 	tests := []struct {
 		name      string
 		fake      fakeWiFi
@@ -37,9 +39,13 @@ func TestWiFiService(t *testing.T) {
 		names     []string
 		wantError error
 	}{
-		{"one interface", fakeWiFi{interfaces: []*wifi.Interface{{Name: "wlan0", HardwareAddr: mac}}}, []net.HardwareAddr{mac}, []string{"wlan0"}, nil},
+		{
+			"one interface",
+			fakeWiFi{interfaces: []*wifi.Interface{{Name: "wlan0", HardwareAddr: mac}}},
+			[]net.HardwareAddr{mac}, []string{"wlan0"}, nil,
+		},
 		{"empty", fakeWiFi{}, nil, nil, nil},
-		{"error", fakeWiFi{err: deviceError}, nil, nil, deviceError},
+		{"error", fakeWiFi{err: errDeviceUnavailable}, nil, nil, errDeviceUnavailable},
 	}
 
 	for _, tc := range tests {

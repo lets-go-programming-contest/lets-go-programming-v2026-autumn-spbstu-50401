@@ -10,6 +10,11 @@ import (
 	"github.com/qqiwi/task-6/internal/db"
 )
 
+var (
+	errQueryFailed = errors.New("query failed")
+	errRowFailed   = errors.New("row failed")
+)
+
 func TestNamesQueries(t *testing.T) {
 	t.Parallel()
 
@@ -34,8 +39,6 @@ func TestNamesQueries(t *testing.T) {
 func testQueryScenarios(t *testing.T, query string, call func(db.DBService) ([]string, error)) {
 	t.Helper()
 
-	queryError := errors.New("query failed")
-	rowError := errors.New("row failed")
 	cases := []struct {
 		name       string
 		rows       *sqlmock.Rows
@@ -45,9 +48,13 @@ func testQueryScenarios(t *testing.T, query string, call func(db.DBService) ([]s
 	}{
 		{"two rows", sqlmock.NewRows([]string{"name"}).AddRow("Ana").AddRow("Boris"), nil, []string{"Ana", "Boris"}, nil},
 		{"empty", sqlmock.NewRows([]string{"name"}), nil, nil, nil},
-		{"query error", nil, queryError, nil, queryError},
+		{"query error", nil, errQueryFailed, nil, errQueryFailed},
 		{"scan error", sqlmock.NewRows([]string{"name"}).AddRow(nil), nil, nil, nil},
-		{"rows error", sqlmock.NewRows([]string{"name"}).AddRow("Ana").AddRow("Boris").RowError(1, rowError), nil, nil, rowError},
+		{
+			"rows error",
+			sqlmock.NewRows([]string{"name"}).AddRow("Ana").AddRow("Boris").RowError(1, errRowFailed),
+			nil, nil, errRowFailed,
+		},
 	}
 
 	for _, tc := range cases {
