@@ -23,6 +23,19 @@ func newService(t *testing.T, interfaces []*wifi.Interface, err error) service.W
 func TestGetNames(t *testing.T) {
 	t.Parallel()
 
+	client := newService(t, []*wifi.Interface{
+		{Name: "wlan1"},
+		{Name: "wlan0"},
+	}, nil)
+
+	names, err := client.GetNames()
+	require.NoError(t, err)
+	require.Equal(t, []string{"wlan1", "wlan0"}, names)
+}
+
+func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
 	first := net.HardwareAddr{0x02, 0, 0, 0, 0, 1}
 	second := net.HardwareAddr{0x02, 0, 0, 0, 0, 2}
 
