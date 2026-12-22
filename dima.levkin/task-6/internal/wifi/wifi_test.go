@@ -42,7 +42,9 @@ func TestWiFiService(t *testing.T) {
 		{
 			"one interface",
 			fakeWiFi{interfaces: []*wifi.Interface{{Name: "wlan0", HardwareAddr: mac}}},
-			[]net.HardwareAddr{mac}, []string{"wlan0"}, nil,
+			[]net.HardwareAddr{mac},
+			[]string{"wlan0"},
+			nil,
 		},
 		{"empty", fakeWiFi{}, nil, nil, nil},
 		{"error", fakeWiFi{err: errDeviceUnavailable}, nil, nil, errDeviceUnavailable},
