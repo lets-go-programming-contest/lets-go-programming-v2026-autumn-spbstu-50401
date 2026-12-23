@@ -1,7 +1,9 @@
 package db_test
 
 import (
+	"database/sql"
 	"errors"
+	"io"
 	"slices"
 	"testing"
 
@@ -10,22 +12,27 @@ import (
 )
 
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	testNames(t, db.DBService.GetNames, "SELECT name FROM users", []string{"Anna", "Ivan", "Anna"})
 }
 
 func TestGetUniqueNames(t *testing.T) {
+	t.Parallel()
+
 	testNames(t, db.DBService.GetUniqueNames, "SELECT DISTINCT name FROM users", []string{"Anna", "Ivan"})
 }
 
 func testNames(t *testing.T, get func(db.DBService) ([]string, error), query string, names []string) {
 	t.Helper()
 
-	queryErr := errors.New("query failed")
-	readErr := errors.New("connection lost")
+	queryErr := sql.ErrConnDone
+	readErr := io.ErrUnexpectedEOF
 	rows := func() *sqlmock.Rows {
 		return sqlmock.NewRows([]string{"name"})
 	}
 	result := rows()
+
 	for _, name := range names {
 		result.AddRow(name)
 	}
@@ -47,13 +54,17 @@ func testNames(t *testing.T, get func(db.DBService) ([]string, error), query str
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			defer conn.Close()
 
 			expected := mock.ExpectQuery(query).WithoutArgs()
+
 			if tc.queryErr != nil {
 				expected.WillReturnError(tc.queryErr)
 			} else {
@@ -61,9 +72,11 @@ func testNames(t *testing.T, get func(db.DBService) ([]string, error), query str
 			}
 
 			got, err := get(db.New(conn))
+
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)
 			}
+
 			if tc.scanErr {
 				if err == nil {
 					t.Error("expected an error scanning NULL into a string")
@@ -71,6 +84,7 @@ func testNames(t *testing.T, get func(db.DBService) ([]string, error), query str
 			} else if !errors.Is(err, tc.wantErr) {
 				t.Errorf("got error %v, want %v", err, tc.wantErr)
 			}
+
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("got names %v, want %v", got, tc.want)
 			}
