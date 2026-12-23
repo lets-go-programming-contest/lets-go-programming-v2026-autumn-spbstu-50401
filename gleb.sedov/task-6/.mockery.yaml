@@ -1,0 +1,10 @@
+packages:
+  task-6/internal/wifi:
+    config:
+      dir: internal/wifi
+      filename: WiFiHandle_test.go
+      outpkg: wifi_test
+      mockname: MockWiFiHandle
+      inpackage: false
+    interfaces:
+      WiFiHandle:
