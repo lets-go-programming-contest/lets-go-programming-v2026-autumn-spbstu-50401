@@ -1,0 +1,11 @@
+all: false
+dir: "{{.InterfaceDir}}"
+filename: "WiFiHandle_test.go"
+pkgname: "wifi_test"
+structname: "MockWiFiHandle"
+template: testify
+
+packages:
+  github.com/grisha-git/task-6/internal/wifi:
+    interfaces:
+      WiFiHandle:
